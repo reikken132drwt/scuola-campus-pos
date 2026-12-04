@@ -647,6 +647,10 @@
                 <span>📥</span>
                 <span>Export Today CSV</span>
               </button>
+              <button type="button" onclick="exportSalesPdf('today')" class="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-sm transition flex items-center gap-1.5 active:scale-95">
+                <span>📄</span>
+                <span>Export Today PDF</span>
+              </button>
             </div>
           </div>
 
@@ -797,6 +801,10 @@
               <button type="button" onclick="exportSalesCsv('history')" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition flex items-center gap-1.5 active:scale-95">
                 <span>📥</span>
                 <span>Export CSV Report</span>
+              </button>
+              <button type="button" onclick="exportSalesPdf('history')" class="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-sm transition flex items-center gap-1.5 active:scale-95">
+                <span>📄</span>
+                <span>Export PDF Report</span>
               </button>
             </div>
           </div>
@@ -4091,6 +4099,16 @@
       URL.revokeObjectURL(url);
 
       showToast(`📥 Exported ${rows.length} order(s) (Total: ₱${grandTotal.toFixed(2)}) to CSV!`, "success");
+    }
+
+    function exportSalesPdf(tableKey) {
+      const mode = tableKey === "today" ? activeTodayModeFilter : activeHistoryModeFilter;
+      const qInput = document.getElementById(tableKey === "today" ? "todaySearchInput" : "historySearchInput");
+      const q = (qInput ? qInput.value : "").trim();
+      const params = new URLSearchParams({ scope: tableKey, mode: mode || "all" });
+      if (q) params.set("q", q);
+      window.location.href = `/staff/export/pdf?${params.toString()}`;
+      showToast("📄 Generating formatted PDF sales report...", "success");
     }
 
     // --- Staff Counter QR & Standee Modal Controls ---

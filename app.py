@@ -3904,6 +3904,451 @@ def admin_export_csv(export_type):
     )
 
 
+def _pdf_safe(val, max_len=None):
+    """Sanitize text for FPDF core Latin-1 fonts without crashing on Unicode symbols or emojis."""
+    s = "" if val is None else str(val)
+    s = (
+        s.replace("₱", "PHP ")
+        .replace("×", "x")
+        .replace("—", "-")
+        .replace("–", "-")
+        .replace("•", "-")
+        .replace("\r", " ")
+        .replace("\n", " ")
+    )
+    s = s.encode("latin-1", errors="ignore").decode("latin-1").strip()
+    if max_len and len(s) > max_len:
+        s = s[: max_len - 3].rstrip() + "..."
+    return s
+
+
+def _build_report_pdf(title, subtitle, columns, rows, summary_items):
+    """Build a clean, well-organized Landscape A4 PDF table report matching Student Statement formatting."""
+    from fpdf import FPDF
+
+    class ReportPDF(FPDF):
+        def footer(self):
+            self.set_y(-12)
+            self.set_font("helvetica", "I", 8)
+            self.set_text_color(100, 116, 139)
+            self.cell(0, 8, f"Scuola dei Bambini Campus POS  |  Page {self.page_no()}", align="C")
+
+    pdf = ReportPDF(orientation="L", unit="mm", format="A4")
+    pdf.set_margins(10, 10, 10)
+    pdf.set_auto_page_break(auto=True, margin=16)
+    pdf.add_page()
+
+    # Header banner
+    pdf.set_fill_color(91, 33, 182)
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("helvetica", "B", 14)
+    pdf.cell(277, 11, _pdf_safe(title), ln=True, align="C", fill=True)
+
+    pdf.set_fill_color(243, 232, 255)
+    pdf.set_text_color(59, 7, 100)
+    pdf.set_font("helvetica", "", 9)
+    pdf.cell(277, 7, _pdf_safe(subtitle), ln=True, align="C", fill=True)
+    pdf.ln(4)
+
+    def draw_table_header():
+        pdf.set_fill_color(76, 29, 149)
+        pdf.set_text_color(255, 255, 255)
+        pdf.set_font("helvetica", "B", 8.5)
+        for col_label, col_w, col_align in columns:
+            pdf.cell(col_w, 8, _pdf_safe(col_label), border=1, align=col_align, fill=True)
+        pdf.ln()
+
+    draw_table_header()
+
+    pdf.set_font("helvetica", "", 8)
+    for idx, row_vals in enumerate(rows):
+        if pdf.get_y() > 184:
+            pdf.add_page()
+            draw_table_header()
+            pdf.set_font("helvetica", "", 8)
+        if idx % 2 == 0:
+            pdf.set_fill_color(255, 255, 255)
+        else:
+            pdf.set_fill_color(248, 250, 252)
+        pdf.set_text_color(15, 23, 42)
+        for (col_label, col_w, col_align), val in zip(columns, row_vals):
+            max_chars = max(6, int(col_w * 0.52))
+            pdf.cell(col_w, 7, _pdf_safe(val, max_len=max_chars), border=1, align=col_align, fill=True)
+        pdf.ln()
+
+    if summary_items:
+        pdf.ln(4)
+        if pdf.get_y() > 175:
+            pdf.add_page()
+        pdf.set_fill_color(243, 232, 255)
+        pdf.set_text_color(76, 29, 149)
+        pdf.set_font("helvetica", "B", 9.5)
+        pdf.cell(277, 7, "REPORT SUMMARY", border=1, ln=True, fill=True)
+        pdf.set_font("helvetica", "", 9)
+        pdf.set_text_color(15, 23, 42)
+        for label, value in summary_items:
+            pdf.cell(90, 6.5, _pdf_safe(label), border=1)
+            pdf.set_font("helvetica", "B", 9)
+            pdf.cell(187, 6.5, _pdf_safe(value), border=1, ln=True)
+            pdf.set_font("helvetica", "", 9)
+
+    return bytes(pdf.output())
+
+
+@app.route("/admin/export/pdf/<export_type>")
+def admin_export_pdf(export_type):
+    admin = _get_logged_in_admin()
+    if not admin:
+        return jsonify({"success": False, "message": "Unauthorized. Admin privileges required."}), 403
+
+    export_key = (export_type or "").strip().lower()
+    start_date = (request.args.get("start_date") or "").strip()
+    end_date = (request.args.get("end_date") or "").strip()
+    mode_filter = (request.args.get("mode") or "all").strip().lower()
+    search_q = (request.args.get("q") or "").strip().lower()
+
+    conn = get_connection()
+    cursor = conn.cursor(cursorclass=MySQLdb.cursors.DictCursor)
+    now_str = now_pst().strftime("%Y-%m-%d %H:%M:%S")
+    today_str = now_pst().strftime("%Y-%m-%d")
+    date_note = f"  |  Range: {start_date or 'Start'} to {end_date or 'Today'}" if (start_date or end_date) else ""
+
+    if export_key == "transactions":
+        sql = """
+            SELECT t.transaction_id, t.created_at, t.type, t.amount, t.payment_mode,
+                   t.previous_balance, t.new_balance,
+                   COALESCE(s.full_name, a.full_name, 'Admin / Cashier') AS staff_name,
+                   COALESCE(st.full_name, t.customer_name, 'Walk-in Customer') AS customer_name,
+                   COALESCE(st.school_id, '') AS school_id,
+                   t.status, t.remarks
+            FROM transactions t
+            LEFT JOIN staff s ON t.staff_id = s.staff_id
+            LEFT JOIN admins a ON t.admin_id = a.admin_id
+            LEFT JOIN students st ON t.student_id = st.student_id
+            WHERE 1=1
+        """
+        params = []
+        if start_date:
+            sql += " AND DATE(t.created_at) >= %s"
+            params.append(start_date)
+        if end_date:
+            sql += " AND DATE(t.created_at) <= %s"
+            params.append(end_date)
+        sql += " ORDER BY t.created_at DESC"
+        cursor.execute(sql, tuple(params))
+        raw_rows = cursor.fetchall() or []
+        conn.close()
+
+        columns = [
+            ("Txn ID", 18, "C"),
+            ("Date & Time", 35, "L"),
+            ("Student / Customer", 42, "L"),
+            ("Type", 20, "C"),
+            ("Method", 22, "C"),
+            ("Amount", 26, "R"),
+            ("Status", 22, "C"),
+            ("Handled By", 32, "L"),
+            ("Items / Remarks", 60, "L"),
+        ]
+        pdf_rows = []
+        topup_sum = 0.0
+        purchase_sum = 0.0
+        for r in raw_rows:
+            amt = float(r.get("amount") or 0)
+            ttype = str(r.get("type") or "purchase").lower()
+            pm = str(r.get("payment_mode") or "cash").lower()
+            rem = str(r.get("remarks") or "---")
+            cust = str(r.get("customer_name") or "Walk-in Customer")
+            handler = str(r.get("staff_name") or "Admin")
+            if mode_filter != "all":
+                if mode_filter == "topup" and ttype != "topup":
+                    continue
+                elif mode_filter == "wallet" and (ttype == "topup" or pm not in ("wallet", "cashless")):
+                    continue
+                elif mode_filter == "gcash" and (ttype == "topup" or pm not in ("gcash", "ewallet", "e-wallet")):
+                    continue
+                elif mode_filter == "cash" and (ttype == "topup" or pm != "cash"):
+                    continue
+            if search_q and search_q not in f"{r['transaction_id']} {cust} {r.get('school_id', '')} {rem} {handler}".lower():
+                continue
+
+            status_label = "Reversed" if ("reversal" in rem.lower() or "reversed" in rem.lower() or amt < 0) else str(r.get("status") or "completed")
+            if ttype == "topup":
+                topup_sum += amt
+            else:
+                purchase_sum += amt
+            pdf_rows.append([
+                f"#{r['transaction_id']}",
+                str(r.get("created_at") or "")[:19],
+                cust,
+                ttype.upper(),
+                pm.upper(),
+                f"PHP {amt:.2f}",
+                status_label.capitalize(),
+                handler,
+                rem,
+            ])
+
+        pdf_bytes = _build_report_pdf(
+            title="Scuola dei Bambini - Admin Transaction Ledger Report",
+            subtitle=f"Generated by: {admin.get('full_name', 'Admin')} ({admin.get('email', '')})  |  Generated: {now_str} PST{date_note}",
+            columns=columns,
+            rows=pdf_rows,
+            summary_items=[
+                ("Total Records Exported:", str(len(pdf_rows))),
+                ("Net Top-Ups (PHP):", f"PHP {topup_sum:.2f}"),
+                ("Total Purchases (PHP):", f"PHP {purchase_sum:.2f}"),
+            ],
+        )
+        filename = f"scuola_admin_transactions_{today_str}.pdf"
+
+    elif export_key in ("counter_sales", "unregistered"):
+        sql = """
+            SELECT t.transaction_id, t.created_at, t.amount, t.payment_mode,
+                   t.status, t.remarks,
+                   COALESCE(s.full_name, a.full_name, 'Canteen Cashier') AS staff_name,
+                   COALESCE(st.full_name, t.customer_name, 'Walk-in Customer') AS customer_name,
+                   COALESCE(st.school_id, '') AS school_id
+            FROM transactions t
+            LEFT JOIN staff s ON t.staff_id = s.staff_id
+            LEFT JOIN admins a ON t.admin_id = a.admin_id
+            LEFT JOIN students st ON t.student_id = st.student_id
+            WHERE t.type != 'topup'
+              AND (t.student_id IS NULL OR LOWER(COALESCE(t.payment_mode, '')) IN ('cash', 'gcash', 'ewallet', 'e-wallet'))
+        """
+        params = []
+        if start_date:
+            sql += " AND DATE(t.created_at) >= %s"
+            params.append(start_date)
+        if end_date:
+            sql += " AND DATE(t.created_at) <= %s"
+            params.append(end_date)
+        sql += " ORDER BY t.created_at DESC"
+        cursor.execute(sql, tuple(params))
+        raw_rows = cursor.fetchall() or []
+        conn.close()
+
+        columns = [
+            ("Txn ID", 20, "C"),
+            ("Date & Time", 38, "L"),
+            ("Customer / Student", 48, "L"),
+            ("Tender", 24, "C"),
+            ("Amount", 28, "R"),
+            ("Status", 24, "C"),
+            ("Cashier Staff", 35, "L"),
+            ("Items / Remarks", 60, "L"),
+        ]
+        pdf_rows = []
+        cash_sum = 0.0
+        gcash_sum = 0.0
+        for r in raw_rows:
+            amt = float(r.get("amount") or 0)
+            pm = str(r.get("payment_mode") or "cash").lower()
+            cust = str(r.get("customer_name") or "Walk-in Customer")
+            rem = str(r.get("remarks") or "---")
+            handler = str(r.get("staff_name") or "Canteen Cashier")
+            if search_q and search_q not in f"{r['transaction_id']} {cust} {rem} {handler}".lower():
+                continue
+            if pm in ("gcash", "ewallet", "e-wallet"):
+                gcash_sum += amt
+                pm_label = "GCash"
+            else:
+                cash_sum += amt
+                pm_label = "Cash"
+            pdf_rows.append([
+                f"#{r['transaction_id']}",
+                str(r.get("created_at") or "")[:19],
+                cust,
+                pm_label,
+                f"PHP {amt:.2f}",
+                str(r.get("status") or "completed").capitalize(),
+                handler,
+                rem,
+            ])
+
+        pdf_bytes = _build_report_pdf(
+            title="Scuola dei Bambini - Walk-In & Counter Sales Report",
+            subtitle=f"Generated by: {admin.get('full_name', 'Admin')} ({admin.get('email', '')})  |  Generated: {now_str} PST{date_note}",
+            columns=columns,
+            rows=pdf_rows,
+            summary_items=[
+                ("Total Orders Exported:", str(len(pdf_rows))),
+                ("Physical Cash Sales:", f"PHP {cash_sum:.2f}"),
+                ("GCash Counter Sales:", f"PHP {gcash_sum:.2f}"),
+                ("Total Counter Sales:", f"PHP {(cash_sum + gcash_sum):.2f}"),
+            ],
+        )
+        filename = f"scuola_admin_counter_sales_{today_str}.pdf"
+
+    elif export_key == "students":
+        cursor.execute("""
+            SELECT student_id, school_id, full_name, grade_level, strand, balance, status, created_at
+            FROM students
+            ORDER BY created_at DESC
+        """)
+        raw_rows = cursor.fetchall() or []
+        conn.close()
+
+        columns = [
+            ("ID", 16, "C"),
+            ("School ID", 28, "C"),
+            ("Full Name", 62, "L"),
+            ("Grade Level", 32, "C"),
+            ("Strand", 30, "C"),
+            ("Balance", 36, "R"),
+            ("Status", 25, "C"),
+            ("Registered At", 48, "L"),
+        ]
+        pdf_rows = []
+        total_bal = 0.0
+        for s in raw_rows:
+            name = str(s.get("full_name") or "")
+            sid = str(s.get("school_id") or "")
+            if search_q and search_q not in f"{name} {sid} {s.get('grade_level', '')} {s.get('strand', '')}".lower():
+                continue
+            bal = float(s.get("balance") or 0)
+            total_bal += bal
+            pdf_rows.append([
+                f"#{s['student_id']}",
+                sid,
+                name,
+                str(s.get("grade_level") or "---"),
+                str(s.get("strand") or "---"),
+                f"PHP {bal:.2f}",
+                str(s.get("status") or "active").capitalize(),
+                str(s.get("created_at") or "")[:19],
+            ])
+
+        pdf_bytes = _build_report_pdf(
+            title="Scuola dei Bambini - Registered Students Directory",
+            subtitle=f"Generated by: {admin.get('full_name', 'Admin')} ({admin.get('email', '')})  |  Generated: {now_str} PST",
+            columns=columns,
+            rows=pdf_rows,
+            summary_items=[
+                ("Total Enrolled Students:", str(len(pdf_rows))),
+                ("Combined Wallet Float:", f"PHP {total_bal:.2f}"),
+            ],
+        )
+        filename = f"scuola_admin_students_{today_str}.pdf"
+    else:
+        conn.close()
+        return jsonify({"success": False, "message": "Invalid export type."}), 400
+
+    return Response(
+        pdf_bytes,
+        mimetype="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename={filename}"}
+    )
+
+
+@app.route("/staff/export/pdf")
+def staff_export_pdf():
+    staff = _get_logged_in_staff()
+    if not staff:
+        return jsonify({"success": False, "message": "Unauthorized. Staff privileges required."}), 403
+
+    scope = (request.args.get("scope") or "history").strip().lower()
+    mode_filter = (request.args.get("mode") or "all").strip().lower()
+    search_q = (request.args.get("q") or "").strip().lower()
+
+    conn = get_connection()
+    cursor = conn.cursor(cursorclass=MySQLdb.cursors.DictCursor)
+    try:
+        where_today = "AND DATE(t.created_at) = CURRENT_DATE" if scope == "today" else ""
+        cursor.execute(f"""
+            SELECT t.transaction_id, t.student_id, st.full_name AS student_name, st.school_id,
+                   t.amount, t.previous_balance, t.new_balance, t.payment_mode, t.remarks,
+                   t.type, t.status, t.created_at, t.customer_name
+            FROM transactions t
+            LEFT JOIN students st ON t.student_id = st.student_id
+            WHERE t.status = 'completed' AND LOWER(COALESCE(t.type, 'purchase')) != 'topup'
+              {where_today}
+            ORDER BY t.created_at DESC
+        """)
+        raw_rows = cursor.fetchall() or []
+    finally:
+        conn.close()
+
+    columns = [
+        ("Order ID", 20, "C"),
+        ("Date & Time", 38, "L"),
+        ("Customer / Student", 52, "L"),
+        ("Student ID", 26, "C"),
+        ("Payment Method", 34, "C"),
+        ("Amount", 30, "R"),
+        ("Items Ordered / Remarks", 77, "L"),
+    ]
+    pdf_rows = []
+    wallet_sum = 0.0
+    cash_sum = 0.0
+    gcash_sum = 0.0
+
+    for t in raw_rows:
+        pm = str(t.get("payment_mode") or "").strip().lower()
+        prev_b = t.get("previous_balance")
+        new_b = t.get("new_balance")
+        has_wallet = (t.get("student_id") is not None and prev_b is not None and new_b is not None and float(prev_b) > float(new_b))
+        if pm in ("gcash", "ewallet", "e-wallet"):
+            resolved = "gcash"
+            mode_label = "GCash / E-Wallet"
+        elif pm in ("wallet", "cashless") or has_wallet:
+            resolved = "wallet"
+            mode_label = "Campus Wallet"
+        else:
+            resolved = "cash"
+            mode_label = "Physical Cash"
+
+        if mode_filter != "all" and resolved != mode_filter:
+            continue
+
+        cust = str(t.get("student_name") or t.get("customer_name") or "Walk-in Customer")
+        sid = str(t.get("school_id") or "Walk-in")
+        items = str(t.get("remarks") or "Canteen POS Purchase")
+        if search_q and search_q not in f"{t['transaction_id']} {cust} {sid} {items} {mode_label}".lower():
+            continue
+
+        amt = float(t.get("amount") or 0)
+        if resolved == "wallet":
+            wallet_sum += amt
+        elif resolved == "gcash":
+            gcash_sum += amt
+        else:
+            cash_sum += amt
+
+        pdf_rows.append([
+            f"#{t['transaction_id']}",
+            str(t.get("created_at") or "")[:19],
+            cust,
+            sid,
+            mode_label,
+            f"PHP {amt:.2f}",
+            items,
+        ])
+
+    now_str = now_pst().strftime("%Y-%m-%d %H:%M:%S")
+    today_str = now_pst().strftime("%Y-%m-%d")
+    title = "Scuola dei Bambini - Today's Canteen Sales Report" if scope == "today" else "Scuola dei Bambini - Canteen Sales History Report"
+    pdf_bytes = _build_report_pdf(
+        title=title,
+        subtitle=f"Cashier: {staff.get('full_name', 'Staff')} ({staff.get('email', '')})  |  Generated: {now_str} PST",
+        columns=columns,
+        rows=pdf_rows,
+        summary_items=[
+            ("Total Orders Count:", str(len(pdf_rows))),
+            ("Campus Wallet Sales:", f"PHP {wallet_sum:.2f}"),
+            ("Physical Cash Sales:", f"PHP {cash_sum:.2f}"),
+            ("GCash / E-Wallet Sales:", f"PHP {gcash_sum:.2f}"),
+            ("TOTAL SALES:", f"PHP {(wallet_sum + cash_sum + gcash_sum):.2f}"),
+        ],
+    )
+    filename = f"canteen_sales_{scope}_{today_str}.pdf"
+    return Response(
+        pdf_bytes,
+        mimetype="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename={filename}"}
+    )
+
+
 
 # Manual Top-Up
 @app.route('/manual_topup', methods=['POST'])

@@ -1270,6 +1270,10 @@
                 <span>📥</span>
                 <span>Export Students CSV</span>
               </button>
+              <button type="button" onclick="exportAdminPdf('students')" class="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-sm transition flex items-center gap-1.5 active:scale-95">
+                <span>📄</span>
+                <span>Export Students PDF</span>
+              </button>
             </div>
           </div>
 
@@ -1567,6 +1571,10 @@
                 <span>📥</span>
                 <span>Export Ledger CSV</span>
               </button>
+              <button type="button" onclick="exportAdminPdf('transactions')" class="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-sm transition flex items-center gap-1.5 active:scale-95">
+                <span>📄</span>
+                <span>Export Ledger PDF</span>
+              </button>
             </div>
           </div>
 
@@ -1677,6 +1685,10 @@
               <button type="button" onclick="exportAdminCsv('unregistered')" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition flex items-center gap-1.5 active:scale-95">
                 <span>📥</span>
                 <span>Export Sales CSV</span>
+              </button>
+              <button type="button" onclick="exportAdminPdf('unregistered')" class="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-sm transition flex items-center gap-1.5 active:scale-95">
+                <span>📄</span>
+                <span>Export Sales PDF</span>
               </button>
             </div>
           </div>
@@ -3236,6 +3248,33 @@
         const matchesDate = (!startDate || (rowDate && rowDate >= startDate)) && (!endDate || (rowDate && rowDate <= endDate));
         row.style.display = ((!q || rowText.includes(q)) && matchesDate) ? "" : "none";
       });
+    }
+
+    function exportAdminPdf(exportKey) {
+      const params = new URLSearchParams();
+      if (exportKey === "transactions") {
+        const s = (document.getElementById("filterTxnStartDate")?.value || "").trim();
+        const e = (document.getElementById("filterTxnEndDate")?.value || "").trim();
+        const q = (document.getElementById("filterTxnInput")?.value || "").trim();
+        if (s) params.set("start_date", s);
+        if (e) params.set("end_date", e);
+        if (q) params.set("q", q);
+        if (typeof activeAdminTxnMode !== "undefined" && activeAdminTxnMode) params.set("mode", activeAdminTxnMode);
+      } else if (exportKey === "unregistered") {
+        const s = (document.getElementById("filterUnregStartDate")?.value || "").trim();
+        const e = (document.getElementById("filterUnregEndDate")?.value || "").trim();
+        const q = (document.getElementById("filterUnregInput")?.value || "").trim();
+        if (s) params.set("start_date", s);
+        if (e) params.set("end_date", e);
+        if (q) params.set("q", q);
+      } else if (exportKey === "students") {
+        const q = (document.getElementById("filterStudentsInput")?.value || "").trim();
+        if (q) params.set("q", q);
+      }
+      const typeSlug = exportKey === "unregistered" ? "counter_sales" : exportKey;
+      const qs = params.toString();
+      window.location.href = `/admin/export/pdf/${typeSlug}${qs ? "?" + qs : ""}`;
+      showToast("📄 Generating formatted PDF report...", "success");
     }
 
     function exportAdminCsv(exportKey) {
