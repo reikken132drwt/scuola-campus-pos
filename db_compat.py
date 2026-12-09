@@ -330,6 +330,12 @@ def init_sqlite_db(db_path):
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             paid_at DATETIME
         );
+
+        CREATE TABLE IF NOT EXISTS canteen_categories (
+            category_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name VARCHAR(60) UNIQUE NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
         """
     )
     for stmt in (
@@ -525,6 +531,15 @@ def ensure_mysql_schema(conn):
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
             """
         )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS canteen_categories (
+                category_id INT AUTO_INCREMENT PRIMARY KEY,
+                name VARCHAR(60) UNIQUE NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+            """
+        )
         for tbl in ("students", "admins", "staff"):
             try:
                 cur.execute(f"ALTER TABLE {tbl} MODIFY COLUMN password VARCHAR(255) NOT NULL")
@@ -548,6 +563,10 @@ def ensure_mysql_schema(conn):
             pass
         try:
             cur.execute("ALTER TABLE canteen_products ADD COLUMN stock INT DEFAULT 0")
+        except Exception:
+            pass
+        try:
+            cur.execute("ALTER TABLE canteen_products MODIFY COLUMN category VARCHAR(60) DEFAULT 'Main'")
         except Exception:
             pass
         try:

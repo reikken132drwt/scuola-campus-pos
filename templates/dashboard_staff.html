@@ -258,6 +258,10 @@
             <button type="button" onclick="filterCategory('Snack', this)" class="category-pill px-3.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 hover:bg-purple-100 hover:text-purple-800 transition whitespace-nowrap">🥪 Snacks</button>
             <button type="button" onclick="filterCategory('Drink', this)" class="category-pill px-3.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 hover:bg-purple-100 hover:text-purple-800 transition whitespace-nowrap">🥤 Drinks</button>
             <button type="button" onclick="filterCategory('Dessert', this)" class="category-pill px-3.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 hover:bg-purple-100 hover:text-purple-800 transition whitespace-nowrap">🍨 Desserts</button>
+            {% for cat in custom_categories|default([]) %}
+            <button type="button" data-cat="{{ cat }}" onclick="filterCategory(this.dataset.cat, this)" class="category-pill px-3.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 hover:bg-purple-100 hover:text-purple-800 transition whitespace-nowrap">🏷️ {{ cat }}</button>
+            {% endfor %}
+            <button type="button" id="addCategoryPillBtn" onclick="openAddCategoryModal()" class="px-3 py-1.5 rounded-xl border border-dashed border-purple-300 bg-purple-50/70 text-purple-700 hover:bg-purple-100 hover:border-purple-400 font-bold transition whitespace-nowrap flex items-center gap-1 shrink-0" title="Add a custom category">+ Add Category</button>
           </div>
         </div>
 
@@ -1465,12 +1469,18 @@
             <input type="number" id="newProductStock" name="stock" min="0" step="1" value="50" required placeholder="50" class="w-full text-sm font-extrabold text-emerald-700 border border-slate-300 rounded-xl p-2.5 focus:ring-2 focus:ring-purple-400 focus:outline-none">
           </div>
           <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1">Category:</label>
+            <div class="flex items-center justify-between mb-1">
+              <label class="block text-xs font-bold text-slate-700">Category:</label>
+              <button type="button" onclick="openAddCategoryModal()" class="text-[11px] font-bold text-purple-600 hover:text-purple-800 hover:underline">+ Add</button>
+            </div>
             <select id="newProductCategory" name="category" class="w-full text-sm font-semibold text-slate-800 border border-slate-300 rounded-xl p-2.5 focus:ring-2 focus:ring-purple-400 focus:outline-none">
               <option value="Main">Meal</option>
               <option value="Snack">Snack</option>
               <option value="Drink">Drink</option>
               <option value="Dessert">Dessert</option>
+              {% for cat in custom_categories|default([]) %}
+              <option value="{{ cat }}">{{ cat }}</option>
+              {% endfor %}
             </select>
           </div>
         </div>
@@ -1539,12 +1549,18 @@
             <input type="number" id="editProductStock" name="stock" min="0" step="1" required class="w-full text-sm font-extrabold text-emerald-700 border border-slate-300 rounded-xl p-2.5 focus:ring-2 focus:ring-purple-400 focus:outline-none">
           </div>
           <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1">Category:</label>
+            <div class="flex items-center justify-between mb-1">
+              <label class="block text-xs font-bold text-slate-700">Category:</label>
+              <button type="button" onclick="openAddCategoryModal()" class="text-[11px] font-bold text-purple-600 hover:text-purple-800 hover:underline">+ Add</button>
+            </div>
             <select id="editProductCategory" name="category" class="w-full text-sm font-semibold text-slate-800 border border-slate-300 rounded-xl p-2.5 focus:ring-2 focus:ring-purple-400 focus:outline-none">
               <option value="Main">Meal</option>
               <option value="Snack">Snack</option>
               <option value="Drink">Drink</option>
               <option value="Dessert">Dessert</option>
+              {% for cat in custom_categories|default([]) %}
+              <option value="{{ cat }}">{{ cat }}</option>
+              {% endfor %}
             </select>
           </div>
         </div>
@@ -1561,6 +1577,35 @@
             💾 Save Changes
           </button>
           <button type="button" onclick="closeModal('editProductModal')" class="px-4 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition">
+            Cancel
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: 8. Add Custom Category ================= -->
+  <div id="addCategoryModal" class="fixed inset-0 z-50 hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl shadow-2xl p-6 w-full max-w-sm relative">
+      <button onclick="closeModal('addCategoryModal')" class="absolute top-4 right-4 text-slate-400 hover:text-slate-600 text-2xl font-bold">&times;</button>
+
+      <div class="flex items-center gap-2 text-purple-700 mb-1">
+        <span class="text-xl">🏷️</span>
+        <h3 class="text-lg font-bold text-slate-900">Add Product Category</h3>
+      </div>
+      <p class="text-xs text-slate-500 mb-4">Enter a custom name for your new catalog category.</p>
+
+      <form id="addCategoryForm" onsubmit="submitNewCategory(event)" class="space-y-4">
+        <div>
+          <label for="newCategoryNameInput" class="block text-xs font-bold text-slate-700 mb-1">Category Name:</label>
+          <input type="text" id="newCategoryNameInput" name="name" maxlength="60" required placeholder="e.g. Rice Meals, Beverages, School Supplies" class="w-full text-sm font-semibold text-slate-900 border border-slate-300 rounded-xl p-2.5 focus:ring-2 focus:ring-purple-400 focus:outline-none">
+        </div>
+
+        <div class="flex gap-2">
+          <button type="submit" id="saveCategoryBtn" class="flex-1 py-2.5 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white font-bold text-sm rounded-xl shadow-md transition active:scale-95">
+            ✅ Save Category
+          </button>
+          <button type="button" onclick="closeModal('addCategoryModal')" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition">
             Cancel
           </button>
         </div>
@@ -2186,7 +2231,14 @@
       document.getElementById("editProductName").value = name || "";
       document.getElementById("editProductPrice").value = Number(price || 0).toFixed(2);
       document.getElementById("editProductStock").value = typeof stock !== "undefined" && stock !== null ? parseInt(stock) : 50;
-      document.getElementById("editProductCategory").value = category || "Main";
+      const editCatSelect = document.getElementById("editProductCategory");
+      const targetCat = category || "Main";
+      if (editCatSelect) {
+        if (!Array.from(editCatSelect.options).some(o => o.value === targetCat)) {
+          editCatSelect.add(new Option(targetCat, targetCat));
+        }
+        editCatSelect.value = targetCat;
+      }
       document.getElementById("editProductDesc").value = description || "";
 
       const fileInput = document.getElementById("editProductImage");
@@ -2469,6 +2521,90 @@
           </div>
         </li>
       `).join("");
+    }
+
+    // --- Custom Category Creation & Catalog Filter ---
+    function openAddCategoryModal() {
+      const form = document.getElementById("addCategoryForm");
+      if (form) form.reset();
+      openModal("addCategoryModal");
+      setTimeout(() => {
+        const input = document.getElementById("newCategoryNameInput");
+        if (input) input.focus();
+      }, 60);
+    }
+
+    function appendCustomCategoryToDom(catName) {
+      const tabs = document.getElementById("categoryTabs");
+      const addPillBtn = document.getElementById("addCategoryPillBtn");
+      if (tabs) {
+        const alreadyTab = Array.from(tabs.querySelectorAll(".category-pill")).some(
+          b => (b.dataset.cat || "").toLowerCase() === catName.toLowerCase()
+        );
+        if (!alreadyTab) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.dataset.cat = catName;
+          btn.className = "category-pill px-3.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 hover:bg-purple-100 hover:text-purple-800 transition whitespace-nowrap";
+          btn.textContent = "🏷️ " + catName;
+          btn.onclick = function() { filterCategory(this.dataset.cat, this); };
+          if (addPillBtn) tabs.insertBefore(btn, addPillBtn);
+          else tabs.appendChild(btn);
+        }
+      }
+
+      ["newProductCategory", "editProductCategory"].forEach(selId => {
+        const sel = document.getElementById(selId);
+        if (!sel) return;
+        const exists = Array.from(sel.options).some(o => o.value.toLowerCase() === catName.toLowerCase());
+        if (!exists) sel.add(new Option(catName, catName));
+      });
+
+      const addModal = document.getElementById("addProductModal");
+      const editModal = document.getElementById("editProductModal");
+      if (addModal && !addModal.classList.contains("hidden")) {
+        document.getElementById("newProductCategory").value = catName;
+      }
+      if (editModal && !editModal.classList.contains("hidden")) {
+        document.getElementById("editProductCategory").value = catName;
+      }
+    }
+
+    function submitNewCategory(e) {
+      e.preventDefault();
+      const input = document.getElementById("newCategoryNameInput");
+      const btn = document.getElementById("saveCategoryBtn");
+      const name = (input ? input.value : "").trim();
+      if (!name) {
+        showToast("Please enter a category name.", "error");
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = "Saving...";
+
+      fetch("/staff_add_category", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name })
+      })
+        .then(res => res.json())
+        .then(data => {
+          btn.disabled = false;
+          btn.textContent = "✅ Save Category";
+          if (data.success && data.category) {
+            appendCustomCategoryToDom(data.category);
+            closeModal("addCategoryModal");
+            showToast(`Category "${data.category}" added!`, "success");
+          } else {
+            showToast(data.message || "Could not add category.", "error");
+          }
+        })
+        .catch(() => {
+          btn.disabled = false;
+          btn.textContent = "✅ Save Category";
+          showToast("Server error while adding category.", "error");
+        });
     }
 
     // --- Category Filter in Catalog ---
