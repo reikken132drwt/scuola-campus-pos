@@ -3922,7 +3922,7 @@ def _pdf_safe(val, max_len=None):
     return s
 
 
-def _build_report_pdf(title, subtitle, columns, rows, summary_items):
+def _build_report_pdf(title, subtitle, columns, rows, summary_items, printed_by_name="", printed_by_role=""):
     """Build a plain black-and-white Landscape A4 PDF table report matching Student Statement formatting."""
     from fpdf import FPDF
 
@@ -3982,6 +3982,29 @@ def _build_report_pdf(title, subtitle, columns, rows, summary_items):
             pdf.set_font("helvetica", "B", 9)
             pdf.cell(187, 6.5, _pdf_safe(value), border=1, ln=True)
             pdf.set_font("helvetica", "", 9)
+
+    if printed_by_name:
+        if pdf.get_y() > 150:
+            pdf.add_page()
+        pdf.ln(10)
+        x_sig = 197
+        sig_w = 90
+        pdf.set_text_color(0, 0, 0)
+        pdf.set_font("helvetica", "", 9)
+        pdf.set_x(x_sig)
+        pdf.cell(sig_w, 5, "Prepared / Printed by:", ln=True, align="L")
+        pdf.ln(14)  # Blank space above the line for handwritten signature
+        line_y = pdf.get_y()
+        pdf.set_draw_color(0, 0, 0)
+        pdf.line(x_sig, line_y, x_sig + sig_w, line_y)
+        pdf.ln(1.5)
+        pdf.set_x(x_sig)
+        pdf.set_font("helvetica", "B", 10)
+        pdf.cell(sig_w, 5.5, _pdf_safe(printed_by_name.upper()), ln=True, align="C")
+        role_caption = f"{printed_by_role} (Signature over Printed Name)" if printed_by_role else "Signature over Printed Name"
+        pdf.set_x(x_sig)
+        pdf.set_font("helvetica", "", 8.5)
+        pdf.cell(sig_w, 4.5, _pdf_safe(role_caption), ln=True, align="C")
 
     return bytes(pdf.output())
 
@@ -4083,7 +4106,7 @@ def admin_export_pdf(export_type):
 
         pdf_bytes = _build_report_pdf(
             title="Scuola dei Bambini - Admin Transaction Ledger Report",
-            subtitle=f"Printed by: {printer_name} (Admin)  |  Date: {now_str} PST{date_note}",
+            subtitle=f"Date Generated: {now_str} PST{date_note}",
             columns=columns,
             rows=pdf_rows,
             summary_items=[
@@ -4091,6 +4114,8 @@ def admin_export_pdf(export_type):
                 ("Net Top-Ups (PHP):", f"PHP {topup_sum:.2f}"),
                 ("Total Purchases (PHP):", f"PHP {purchase_sum:.2f}"),
             ],
+            printed_by_name=printer_name,
+            printed_by_role="Administrator",
         )
         filename = f"scuola_admin_transactions_{today_str}.pdf"
 
@@ -4160,7 +4185,7 @@ def admin_export_pdf(export_type):
 
         pdf_bytes = _build_report_pdf(
             title="Scuola dei Bambini - Walk-In & Counter Sales Report",
-            subtitle=f"Printed by: {printer_name} (Admin)  |  Date: {now_str} PST{date_note}",
+            subtitle=f"Date Generated: {now_str} PST{date_note}",
             columns=columns,
             rows=pdf_rows,
             summary_items=[
@@ -4169,6 +4194,8 @@ def admin_export_pdf(export_type):
                 ("GCash Counter Sales:", f"PHP {gcash_sum:.2f}"),
                 ("Total Counter Sales:", f"PHP {(cash_sum + gcash_sum):.2f}"),
             ],
+            printed_by_name=printer_name,
+            printed_by_role="Administrator",
         )
         filename = f"scuola_admin_counter_sales_{today_str}.pdf"
 
@@ -4213,13 +4240,15 @@ def admin_export_pdf(export_type):
 
         pdf_bytes = _build_report_pdf(
             title="Scuola dei Bambini - Registered Students Directory",
-            subtitle=f"Printed by: {printer_name} (Admin)  |  Date: {now_str} PST",
+            subtitle=f"Date Generated: {now_str} PST",
             columns=columns,
             rows=pdf_rows,
             summary_items=[
                 ("Total Enrolled Students:", str(len(pdf_rows))),
                 ("Combined Wallet Float:", f"PHP {total_bal:.2f}"),
             ],
+            printed_by_name=printer_name,
+            printed_by_role="Administrator",
         )
         filename = f"scuola_admin_students_{today_str}.pdf"
     else:
@@ -4323,7 +4352,7 @@ def staff_export_pdf():
     title = "Scuola dei Bambini - Today's Canteen Sales Report" if scope == "today" else "Scuola dei Bambini - Canteen Sales History Report"
     pdf_bytes = _build_report_pdf(
         title=title,
-        subtitle=f"Printed by: {printer_name} (Canteen Staff)  |  Date: {now_str} PST",
+        subtitle=f"Date Generated: {now_str} PST",
         columns=columns,
         rows=pdf_rows,
         summary_items=[
@@ -4333,6 +4362,8 @@ def staff_export_pdf():
             ("GCash / E-Wallet Sales:", f"PHP {gcash_sum:.2f}"),
             ("TOTAL SALES:", f"PHP {(wallet_sum + cash_sum + gcash_sum):.2f}"),
         ],
+        printed_by_name=printer_name,
+        printed_by_role="Canteen Staff",
     )
     filename = f"canteen_sales_{scope}_{today_str}.pdf"
     return Response(
